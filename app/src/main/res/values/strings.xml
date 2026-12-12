@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RV Tube</string>
+    <string name="search_hint">Rechercher ou coller un lien</string>
+    <string name="search">Rechercher</string>
+    <string name="welcome">Recherchez une vidéo, ou partagez un lien YouTube vers RV Tube.\n\nAucune publicité, téléchargement en un clic.</string>
+    <string name="download">Télécharger</string>
+    <string name="share">Partager</string>
+    <string name="update">Mise à jour</string>
+    <string name="up_next">À suivre</string>
+</resources>

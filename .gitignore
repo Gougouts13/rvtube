@@ -1,0 +1,10 @@
+# Jamais en ligne : clé de signature et chemins locaux
+keystore/
+keystore.properties
+local.properties
+# Fichiers de compilation
+.gradle/
+.kotlin/
+build/
+app/build/
+*.apk

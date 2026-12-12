@@ -1,0 +1,91 @@
+name: Mise à jour automatique
+
+# Chaque jour : si la bibliothèque YouTube (NewPipeExtractor) a une nouvelle version,
+# on l'intègre, on recompile RV Tube et on publie l'APK. L'appli le propose ensuite
+# via son bouton « Mise à jour ».
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency: publication
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier la bibliothèque YouTube
+        id: npe
+        run: |
+          latest=$(gh api repos/TeamNewPipe/NewPipeExtractor/releases/latest --jq .tag_name)
+          current=$(grep -oP 'NewPipeExtractor:\K[^"]+' app/build.gradle.kts)
+          echo "Version actuelle : $current — dernière : $latest"
+          if [ -n "$latest" ] && [ "$latest" != "$current" ]; then
+            sed -i "s/NewPipeExtractor:$current/NewPipeExtractor:$latest/" app/build.gradle.kts
+            code=$(grep -oP 'versionCode=\K[0-9]+' version.properties)
+            code=$((code + 1))
+            printf "versionCode=%s\nversionName=1.%s\n" "$code" "$code" > version.properties
+            echo "bumped=true" >> "$GITHUB_OUTPUT"
+            echo "notes=Bibliothèque YouTube mise à jour ($current → $latest)." >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Faut-il publier ?
+        id: v
+        run: |
+          code=$(grep -oP 'versionCode=\K[0-9]+' version.properties)
+          name=$(grep -oP 'versionName=\K.+' version.properties)
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          if gh release view "v$code" > /dev/null 2>&1; then
+            echo "La version v$code est déjà publiée : rien à faire."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v4
+        if: steps.v.outputs.publish == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Clé de signature
+        if: steps.v.outputs.publish == 'true'
+        run: |
+          mkdir -p keystore
+          echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > keystore/tubelibre.jks
+          printf "storeFile=keystore/tubelibre.jks\nstorePassword=%s\nkeyAlias=tubelibre\nkeyPassword=%s\n" \
+            "${{ secrets.KEYSTORE_PASSWORD }}" "${{ secrets.KEYSTORE_PASSWORD }}" > keystore.properties
+
+      - name: Compiler
+        if: steps.v.outputs.publish == 'true'
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon -PupdateRepo=${{ github.repository }}
+          cp app/build/outputs/apk/release/app-release.apk RVTube.apk
+
+      - name: Enregistrer la nouvelle version dans le code
+        if: steps.v.outputs.publish == 'true' && steps.npe.outputs.bumped == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/build.gradle.kts version.properties
+          git commit -m "Mise à jour automatique : ${{ steps.npe.outputs.notes }}"
+          git push
+
+      - name: Publier
+        if: steps.v.outputs.publish == 'true'
+        run: |
+          notes="${{ steps.npe.outputs.notes }}"
+          [ -z "$notes" ] && notes="Nouvelle version de RV Tube."
+          gh release create "v${{ steps.v.outputs.code }}" RVTube.apk \
+            --title "RV Tube ${{ steps.v.outputs.name }}" --notes "$notes"
