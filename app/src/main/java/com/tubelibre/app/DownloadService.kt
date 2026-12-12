@@ -86,12 +86,13 @@ class DownloadService : Service() {
     private fun run(id: Int, title: String, job: Job) {
         val name = safeName(title)
         val tmp = File(cacheDir, "dl_$id").apply { mkdirs() }
+        var where = ""
         try {
             when (job) {
                 is Job.Single -> {
                     val f = File(tmp, "file.${job.ext}")
                     fetch(job.url, f) { p -> progress(id, title, p) }
-                    publish(f, "$name.${job.ext}", job.mime)
+                    where = publish(f, "$name.${job.ext}", job.mime)
                 }
                 is Job.Merge -> {
                     val v = File(tmp, "v.mp4"); val a = File(tmp, "a.m4a"); val out = File(tmp, "out.mp4")
@@ -99,10 +100,10 @@ class DownloadService : Service() {
                     fetch(job.audioUrl, a) { p -> progress(id, title, 85 + p * 10 / 100) }
                     nm.notify(id, notif(title, "Assemblage vidéo + son…", 97, true))
                     mux(v, a, out)
-                    publish(out, "$name.mp4", "video/mp4")
+                    where = publish(out, "$name.mp4", "video/mp4")
                 }
             }
-            nm.notify(id, notif("Terminé : $title", "Dans Téléchargements/RV Tube", -1, false))
+            nm.notify(id, notif("Terminé : $title", where, -1, false))
         } finally {
             tmp.deleteRecursively()
         }
@@ -187,8 +188,22 @@ class DownloadService : Service() {
         }
     }
 
-    /** Copie le fichier dans Téléchargements/RV Tube. */
-    private fun publish(file: File, displayName: String, mime: String) {
+    /** Copie le fichier vers la destination choisie (par défaut Téléchargements/RV Tube). */
+    private fun publish(file: File, displayName: String, mime: String): String {
+        if (!Destination.isDefault(this)) {
+            try {
+                return "Dans " + Destination.write(this, file, displayName, mime)
+            } catch (e: Exception) {
+                // Clé USB retirée, accès refusé… : on enregistre quand même dans la mémoire interne
+                publishDefault(file, displayName, mime)
+                return "Destination indisponible (${e.message}) : enregistré dans Téléchargements/RV Tube"
+            }
+        }
+        publishDefault(file, displayName, mime)
+        return "Dans Téléchargements/RV Tube"
+    }
+
+    private fun publishDefault(file: File, displayName: String, mime: String) {
         if (Build.VERSION.SDK_INT >= 29) publishMediaStore(file, displayName, mime)
         else publishLegacy(file, displayName, mime)
     }

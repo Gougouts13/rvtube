@@ -49,6 +49,16 @@
             xmlns:app="http://schemas.android.com/apk/res-auto" />
 
         <ImageButton
+            android:id="@+id/folder_button"
+            android:layout_width="44dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/download_folder"
+            android:src="@drawable/ic_folder"
+            app:tint="?attr/colorOnSurface"
+            xmlns:app="http://schemas.android.com/apk/res-auto" />
+
+        <ImageButton
             android:id="@+id/update_button"
             android:layout_width="44dp"
             android:layout_height="48dp"

@@ -197,7 +197,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun showDownloadChoices() {
         val i = info ?: return
         // Android 8/9 : il faut la permission de stockage pour écrire dans Téléchargements
-        if (android.os.Build.VERSION.SDK_INT < 29 &&
+        if (android.os.Build.VERSION.SDK_INT < 29 && Destination.isDefault(this) &&
             checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
         ) {
             requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 2)
@@ -225,14 +225,31 @@ class PlayerActivity : AppCompatActivity() {
         if (labels.isEmpty()) {
             Toast.makeText(this, "Aucun format téléchargeable", Toast.LENGTH_LONG).show(); return
         }
+        val head = layoutInflater.inflate(android.R.layout.simple_list_item_2, null).apply {
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad / 3)
+            findViewById<TextView>(android.R.id.text1).apply { text = "Télécharger"; textSize = 20f }
+            findViewById<TextView>(android.R.id.text2).text = "Vers : " + Destination.label(this@PlayerActivity)
+        }
         MaterialAlertDialogBuilder(this)
-            .setTitle("Télécharger")
+            .setCustomTitle(head)
             .setItems(labels.toTypedArray()) { _, which ->
                 actions[which]()
-                Toast.makeText(this, "Téléchargement lancé (voir les notifications)", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Téléchargement lancé vers " + Destination.label(this) + " (voir les notifications)", Toast.LENGTH_LONG).show()
             }
+            .setNeutralButton("Changer la destination") { _, _ -> showDestinationChoices() }
             .setNegativeButton("Annuler", null)
             .show()
+    }
+
+    /** Choix de l'endroit où ranger les téléchargements (mémoire interne, clé USB, autre dossier). */
+    private fun showDestinationChoices() = Destination.showDialog(this) { showDownloadChoices() }
+
+    @Deprecated("API Android")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (Destination.onResult(this, requestCode, resultCode, data)) showDownloadChoices()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

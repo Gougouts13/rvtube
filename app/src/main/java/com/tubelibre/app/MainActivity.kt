@@ -48,7 +48,7 @@ class MainActivity : AppCompatActivity() {
         val tv = Tv.isTv(this)
         if (tv) {
             Tv.applySafeMargins(this)
-            Tv.highlightOnFocus(findViewById(R.id.search_button), findViewById(R.id.update_button))
+            Tv.highlightOnFocus(findViewById(R.id.search_button), findViewById(R.id.folder_button), findViewById(R.id.update_button))
             // Télécommande : flèche droite en fin de texte -> boutons ; flèche bas -> résultats
             input.setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
@@ -84,6 +84,7 @@ class MainActivity : AppCompatActivity() {
         handleIntent(intent)
 
         findViewById<ImageButton>(R.id.update_button).setOnClickListener { checkUpdate(manual = true) }
+        findViewById<ImageButton>(R.id.folder_button).setOnClickListener { Destination.showDialog(this) {} }
         // Vérification automatique, au plus une fois par jour
         val prefs = getSharedPreferences("rvtube", MODE_PRIVATE)
         if (System.currentTimeMillis() - prefs.getLong("lastCheck", 0) > 24 * 3600_000L) {
@@ -220,5 +221,12 @@ class MainActivity : AppCompatActivity() {
     private fun showMessage(t: String) {
         message.text = t
         message.visibility = View.VISIBLE
+    }
+
+    @Deprecated("API Android")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        Destination.onResult(this, requestCode, resultCode, data)
     }
 }
