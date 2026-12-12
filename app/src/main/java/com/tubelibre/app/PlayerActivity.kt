@@ -2,6 +2,8 @@ package com.tubelibre.app
 
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import androidx.activity.OnBackPressedCallback
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
@@ -49,9 +51,17 @@ class PlayerActivity : AppCompatActivity() {
     private var info: StreamInfo? = null
     private val related = VideoAdapter { openOther(it.url) }
 
+    private var isTv = false
+    private var tvFullscreen = false
+    private val exitFullscreenOnBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = setTvFullscreen(false)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_player)
+        isTv = Tv.isTv(this)
+        setContentView(if (isTv) R.layout.activity_player_tv else R.layout.activity_player)
+        onBackPressedDispatcher.addCallback(this, exitFullscreenOnBack)
         playerView = findViewById(R.id.player_view)
         details = findViewById(R.id.details)
         progress = findViewById(R.id.progress)
@@ -67,12 +77,19 @@ class PlayerActivity : AppCompatActivity() {
                 Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null))
         }
 
-        playerView.setFullscreenButtonClickListener { full ->
-            requestedOrientation = if (full) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        if (isTv) {
+            playerView.setFullscreenButtonClickListener { setTvFullscreen(!tvFullscreen) }
+            playerView.setOnClickListener { if (!tvFullscreen) setTvFullscreen(true) }
+            findViewById<Button>(R.id.btn_fullscreen).setOnClickListener { setTvFullscreen(true) }
+            Tv.highlightOnFocus(findViewById(R.id.btn_fullscreen), findViewById(R.id.btn_download), findViewById(R.id.btn_share))
+            setTvFullscreen(false)
+        } else {
+            playerView.setFullscreenButtonClickListener { full ->
+                requestedOrientation = if (full) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+            applyLayout(resources.configuration)
         }
-
-        applyLayout(resources.configuration)
         load(intent.getStringExtra(EXTRA_URL) ?: return finish())
     }
 
@@ -145,10 +162,48 @@ class PlayerActivity : AppCompatActivity() {
         p.setMediaSource(source)
         p.prepare()
         p.playWhenReady = true
+        if (isTv) setTvFullscreen(true)   // sur la télé, la vidéo démarre en plein écran
+    }
+
+    /**
+     * Téléviseur : plein écran (télécommande = commandes du lecteur, Retour = sortir)
+     * ou vue détaillée (vidéo + boutons + « À suivre », navigation aux flèches).
+     */
+    private fun setTvFullscreen(full: Boolean) {
+        tvFullscreen = full
+        exitFullscreenOnBack.isEnabled = full
+        val gone = if (full) View.GONE else View.VISIBLE
+        details.visibility = gone
+        findViewById<View>(R.id.side).visibility = gone
+        val lp = playerView.layoutParams
+        val d = resources.displayMetrics.density
+        if (full) {
+            findViewById<View>(android.R.id.content).setPadding(0, 0, 0, 0)
+            lp.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            playerView.useController = true
+            playerView.requestFocus()
+        } else {
+            Tv.applySafeMargins(this)
+            val column = (resources.displayMetrics.widthPixels - (96 + 16) * d) * 2 / 3
+            // 16:9, mais en laissant ~240 dp sous la vidéo pour le titre et les boutons
+            val maxH = resources.displayMetrics.heightPixels - (54 + 240) * d
+            lp.height = minOf(column * 9 / 16, maxH).toInt()
+            playerView.useController = false
+            findViewById<View>(R.id.btn_fullscreen).requestFocus()
+        }
+        playerView.layoutParams = lp
     }
 
     private fun showDownloadChoices() {
         val i = info ?: return
+        // Android 8/9 : il faut la permission de stockage pour écrire dans Téléchargements
+        if (android.os.Build.VERSION.SDK_INT < 29 &&
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 2)
+            Toast.makeText(this, "Autorisez l'accès au stockage, puis appuyez de nouveau sur Télécharger", Toast.LENGTH_LONG).show()
+            return
+        }
         val labels = mutableListOf<String>()
         val actions = mutableListOf<() -> Unit>()
         val audio = Yt.bestAudio(i)
@@ -182,7 +237,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        applyLayout(newConfig)
+        if (!isTv) applyLayout(newConfig)
     }
 
     /** Plein écran en paysage, 16:9 en portrait. */

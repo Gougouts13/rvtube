@@ -7,5 +7,6 @@
     <string name="download">Télécharger</string>
     <string name="share">Partager</string>
     <string name="update">Mise à jour</string>
+    <string name="fullscreen">Plein écran</string>
     <string name="up_next">À suivre</string>
 </resources>

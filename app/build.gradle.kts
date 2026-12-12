@@ -20,7 +20,7 @@ android {
 
     defaultConfig {
         applicationId = "com.tubelibre.app"
-        minSdk = 29
+        minSdk = 26
         targetSdk = 35
         versionCode = versionProps.getProperty("versionCode").toInt()
         versionName = versionProps.getProperty("versionName")

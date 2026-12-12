@@ -10,6 +10,8 @@ import android.content.pm.ServiceInfo
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaMuxer
+import android.media.MediaScannerConnection
+import android.os.Build
 import android.os.Environment
 import android.os.IBinder
 import android.provider.MediaStore
@@ -54,8 +56,9 @@ class DownloadService : Service() {
     override fun onCreate() {
         super.onCreate()
         nm = getSystemService(NotificationManager::class.java)
-        startForeground(FG_ID, notif("Téléchargement en cours…", null, 0, true),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        val n = notif("Téléchargement en cours…", null, 0, true)
+        if (Build.VERSION.SDK_INT >= 29) startForeground(FG_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        else startForeground(FG_ID, n)
     }
 
     @Suppress("DEPRECATION")
@@ -184,8 +187,27 @@ class DownloadService : Service() {
         }
     }
 
-    /** Copie le fichier dans Téléchargements/RV Tube (aucune permission requise sur Android 10+). */
+    /** Copie le fichier dans Téléchargements/RV Tube. */
     private fun publish(file: File, displayName: String, mime: String) {
+        if (Build.VERSION.SDK_INT >= 29) publishMediaStore(file, displayName, mime)
+        else publishLegacy(file, displayName, mime)
+    }
+
+    /** Android 8 et 9 (ex. téléviseurs Sony 2018) : écriture directe, permission de stockage requise. */
+    @Suppress("DEPRECATION")
+    private fun publishLegacy(file: File, displayName: String, mime: String) {
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "RV Tube")
+        if (!dir.exists() && !dir.mkdirs()) throw IOException("Impossible de créer ${dir.path}")
+        var dest = File(dir, displayName)
+        var i = 2
+        while (dest.exists()) { dest = File(dir, displayName.replaceAfterLast('.', "").dropLast(1) + " ($i)." + displayName.substringAfterLast('.')); i++ }
+        file.copyTo(dest)
+        MediaScannerConnection.scanFile(this, arrayOf(dest.path), arrayOf(mime), null)
+    }
+
+    /** Android 10+ : MediaStore, aucune permission requise. */
+    @androidx.annotation.RequiresApi(29)
+    private fun publishMediaStore(file: File, displayName: String, mime: String) {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, displayName)
             put(MediaStore.Downloads.MIME_TYPE, mime)

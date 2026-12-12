@@ -44,7 +44,25 @@ class MainActivity : AppCompatActivity() {
         message = findViewById(R.id.message)
         list = findViewById(R.id.results)
 
-        val lm = LinearLayoutManager(this)
+        // Téléviseur : grille de 2 colonnes et marges de sécurité ; téléphone : liste simple
+        val tv = Tv.isTv(this)
+        if (tv) {
+            Tv.applySafeMargins(this)
+            Tv.highlightOnFocus(findViewById(R.id.search_button), findViewById(R.id.update_button))
+            // Télécommande : flèche droite en fin de texte -> boutons ; flèche bas -> résultats
+            input.setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when {
+                    keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && input.selectionEnd >= input.text.length ->
+                        findViewById<View>(R.id.search_button).requestFocus()
+                    keyCode == KeyEvent.KEYCODE_DPAD_DOWN && adapter.itemCount > 0 -> {
+                        list.getChildAt(0)?.requestFocus() ?: false
+                    }
+                    else -> false
+                }
+            }
+        }
+        val lm = if (tv) androidx.recyclerview.widget.GridLayoutManager(this, 2) else LinearLayoutManager(this)
         list.layoutManager = lm
         list.adapter = adapter
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -109,7 +127,13 @@ class MainActivity : AppCompatActivity() {
         if (!packageManager.canRequestPackageInstalls()) {
             alert("Autorisation nécessaire",
                 "Activez « Autoriser depuis cette source » pour RV Tube, revenez, puis appuyez de nouveau sur Installer.") {
-                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    // Certains téléviseurs n'ont pas cet écran : indiquer le chemin à la main
+                    alert("Autorisation nécessaire",
+                        "Ouvrez Paramètres > Sécurité et restrictions > Sources inconnues, et activez RV Tube.")
+                }
             }
             return
         }
