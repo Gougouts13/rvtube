@@ -7,6 +7,13 @@ import androidx.activity.OnBackPressedCallback
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.widget.ArrayAdapter
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.SeekBar
+import com.google.android.material.button.MaterialButton
 import android.view.View
 import android.widget.Button
 import android.widget.ProgressBar
@@ -77,6 +84,10 @@ class PlayerActivity : AppCompatActivity() {
                 Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null))
         }
 
+        findViewById<View?>(R.id.btn_cast)?.let { b ->
+            if (isTv) b.visibility = View.GONE else b.setOnClickListener { onCastClick() }
+        }
+
         if (isTv) {
             playerView.setFullscreenButtonClickListener { setTvFullscreen(!tvFullscreen) }
             playerView.setOnClickListener { if (!tvFullscreen) setTvFullscreen(true) }
@@ -136,7 +147,7 @@ class PlayerActivity : AppCompatActivity() {
         val source: MediaSource? = when {
             (i.streamType == StreamType.LIVE_STREAM || i.streamType == StreamType.AUDIO_LIVE_STREAM)
                 && !i.hlsUrl.isNullOrEmpty() ->
-                HlsMediaSource.Factory(DefaultHttpDataSource.Factory().setUserAgent(OkDownloader.BROWSER_UA))
+                HlsMediaSource.Factory(dataSourceFactory)
                     .createMediaSource(MediaItem.fromUri(i.hlsUrl))
             else -> {
                 val video = Yt.videoOnlyMp4(i, maxHeight = 1080).firstOrNull()
@@ -242,6 +253,172 @@ class PlayerActivity : AppCompatActivity() {
             .show()
     }
 
+    // ----- Diffusion sur Chromecast -----
+
+    private var castDialog: androidx.appcompat.app.AlertDialog? = null
+
+    private fun onCastClick() {
+        if (CastSession.active) showCastControls() else showCastPicker()
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun showCastPicker() {
+        val i = info ?: run {
+            Toast.makeText(this, "Attendez que la vidéo soit chargée", Toast.LENGTH_SHORT).show(); return
+        }
+        val devices = mutableListOf<CastDevice>()
+        val adapter = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1)
+        val msg = TextView(this).apply {
+            setPadding(dp(24), dp(8), dp(24), dp(8))
+            text = "Recherche des Chromecast sur le Wi-Fi…"
+        }
+        val list = ListView(this).apply { this.adapter = adapter }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(msg); addView(list)
+        }
+        lateinit var discovery: CastDiscovery
+        val dlg = MaterialAlertDialogBuilder(this)
+            .setTitle("Caster sur…")
+            .setView(box)
+            .setNegativeButton("Annuler", null)
+            .setOnDismissListener { discovery.stop() }
+            .show()
+        discovery = CastDiscovery(this) { found ->
+            devices.clear(); devices.addAll(found)
+            adapter.clear()
+            adapter.addAll(found.map { it.name + if (it.video) "" else "  (son seul)" })
+            if (found.isNotEmpty()) msg.text = "Choisissez l'appareil :"
+        }
+        list.setOnItemClickListener { _, _, pos, _ ->
+            val d = devices.getOrNull(pos) ?: return@setOnItemClickListener
+            dlg.dismiss()
+            startCast(i, d)
+        }
+        discovery.start()
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (dlg.isShowing && devices.isEmpty()) msg.text =
+                "Aucun Chromecast trouvé pour l'instant.\nLe téléphone doit être sur le même Wi-Fi que le Chromecast (pas en 4G)."
+        }, 8000)
+    }
+
+    private fun startCast(i: StreamInfo, d: CastDevice) {
+        player?.pause()
+        val wait = MaterialAlertDialogBuilder(this)
+            .setTitle(d.name)
+            .setMessage("Connexion et préparation de la vidéo…")
+            .setCancelable(false)
+            .show()
+        lifecycleScope.launch {
+            val err = withContext(Dispatchers.IO) {
+                try {
+                    CastSession.start(applicationContext, d) { ip -> CastSession.buildMedia(i, ip, d.video) }
+                    null
+                } catch (e: Exception) {
+                    e.message ?: e.javaClass.simpleName
+                }
+            }
+            wait.dismiss()
+            if (err == null) showCastControls()
+            else MaterialAlertDialogBuilder(this@PlayerActivity)
+                .setTitle("Diffusion impossible")
+                .setMessage(err + "\n\nVérifiez que le Chromecast est allumé et sur le même Wi-Fi que le téléphone.")
+                .setPositiveButton("OK", null)
+                .show()
+        }
+    }
+
+    private fun fmt(sec: Double): String {
+        val s = sec.toLong().coerceAtLeast(0)
+        val h = s / 3600; val m = (s % 3600) / 60; val r = s % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, r) else "%d:%02d".format(m, r)
+    }
+
+    /** Télécommande de la diffusion en cours. */
+    private fun showCastControls() {
+        if (!CastSession.active) return
+        castDialog?.dismiss()
+        val head = TextView(this).apply { textSize = 16f; setPadding(0, 0, 0, dp(8)) }
+        val time = TextView(this).apply { textSize = 14f }
+        val seek = SeekBar(this).apply { max = 1000 }
+        fun button(label: String, onClick: () -> Unit) = MaterialButton(this).apply {
+            text = label
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(4); marginEnd = dp(4)
+            }
+        }
+        val playBtn = button("Pause") {
+            if (CastSession.playerState == "PLAYING") CastSession.pause() else CastSession.play()
+        }
+        val row1 = LinearLayout(this).apply {
+            addView(button("−10 s") { CastSession.seek(CastSession.position - 10) })
+            addView(playBtn)
+            addView(button("+30 s") { CastSession.seek(CastSession.position + 30) })
+        }
+        val row2 = LinearLayout(this).apply {
+            addView(button("Volume −") { CastSession.setVolume(CastSession.volume - 0.1) })
+            addView(button("Volume +") { CastSession.setVolume(CastSession.volume + 0.1) })
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(head); addView(time); addView(seek); addView(row1); addView(row2)
+        }
+        var dragging = false
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
+                if (fromUser && CastSession.duration > 0)
+                    time.text = fmt(p / 1000.0 * CastSession.duration) + " / " + fmt(CastSession.duration)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar) { dragging = true }
+            override fun onStopTrackingTouch(sb: SeekBar) {
+                dragging = false
+                if (CastSession.duration > 0) CastSession.seek(sb.progress / 1000.0 * CastSession.duration)
+            }
+        })
+        val handler = Handler(Looper.getMainLooper())
+        var dlg: androidx.appcompat.app.AlertDialog? = null
+        fun update() {
+            if (!CastSession.active) { dlg?.dismiss(); return }
+            head.text = "Sur « " + (CastSession.device?.name ?: "") + " »\n" + (CastSession.media?.title ?: "")
+            val state = when (CastSession.playerState) {
+                "PLAYING" -> "Lecture"; "PAUSED" -> "En pause"; "BUFFERING" -> "Chargement…"
+                "IDLE" -> if (CastSession.idleReason == "FINISHED") "Terminé" else "Arrêté"
+                else -> "Préparation…"
+            }
+            val dur = CastSession.duration
+            if (!dragging) {
+                time.text = state + " · " + fmt(CastSession.position) + (if (dur > 0) " / " + fmt(dur) else "")
+                if (dur > 0) seek.progress = (CastSession.position / dur * 1000).toInt().coerceIn(0, 1000)
+            }
+            playBtn.text = if (CastSession.playerState == "PLAYING") "Pause" else "Lecture"
+        }
+        var ticks = 0
+        val tick = object : Runnable {
+            override fun run() {
+                update()
+                if (++ticks % 3 == 0) CastSession.refresh()
+                handler.postDelayed(this, 1000)
+            }
+        }
+        dlg = MaterialAlertDialogBuilder(this)
+            .setTitle("Diffusion en cours")
+            .setView(box)
+            .setPositiveButton("Fermer", null)
+            .setNegativeButton("Arrêter la diffusion") { _, _ -> CastSession.stop() }
+            .setOnDismissListener {
+                handler.removeCallbacks(tick)
+                CastSession.listener = null
+                castDialog = null
+            }
+            .show()
+        castDialog = dlg
+        CastSession.listener = { update() }
+        tick.run()
+    }
+
     /** Choix de l'endroit où ranger les téléchargements (mémoire interne, clé USB, autre dossier). */
     private fun showDestinationChoices() = Destination.showDialog(this) { showDownloadChoices() }
 
@@ -282,6 +459,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        castDialog?.dismiss()
         player?.release()
         player = null
         super.onDestroy()

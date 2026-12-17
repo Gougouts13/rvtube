@@ -15,9 +15,16 @@ object OkDownloader : Downloader() {
     const val BROWSER_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
 
-    val client: OkHttpClient = OkHttpClient.Builder()
+    /** Client HTTP de toute l'appli ; reconstruit quand le VPN est activé ou coupé. */
+    @Volatile var client: OkHttpClient = build(null)
+        private set
+
+    fun rebuild(vpn: Vpn.Settings?) { client = build(vpn) }
+
+    private fun build(vpn: Vpn.Settings?): OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .apply { if (vpn != null) Vpn.configure(this, vpn) }
         .build()
 
     /** YouTube exige l'agent utilisateur du client qui a obtenu l'URL du flux. */

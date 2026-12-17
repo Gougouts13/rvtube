@@ -70,7 +70,16 @@
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
                 android:text="@string/share" />
+
+            <Button
+                android:id="@+id/btn_cast"
+                style="@style/Widget.Material3.Button.IconButton.Outlined"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/cast"
+                app:icon="@drawable/ic_cast" />
         </LinearLayout>
 
         <TextView

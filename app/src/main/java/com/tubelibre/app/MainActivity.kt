@@ -48,7 +48,7 @@ class MainActivity : AppCompatActivity() {
         val tv = Tv.isTv(this)
         if (tv) {
             Tv.applySafeMargins(this)
-            Tv.highlightOnFocus(findViewById(R.id.search_button), findViewById(R.id.folder_button), findViewById(R.id.update_button))
+            Tv.highlightOnFocus(findViewById(R.id.search_button), findViewById(R.id.folder_button), findViewById(R.id.vpn_button), findViewById(R.id.update_button))
             // Télécommande : flèche droite en fin de texte -> boutons ; flèche bas -> résultats
             input.setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
@@ -85,6 +85,8 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<ImageButton>(R.id.update_button).setOnClickListener { checkUpdate(manual = true) }
         findViewById<ImageButton>(R.id.folder_button).setOnClickListener { Destination.showDialog(this) {} }
+        findViewById<ImageButton>(R.id.vpn_button).setOnClickListener { Vpn.showDialog(this) { showVpnState() } }
+        showVpnState()
         // Vérification automatique, au plus une fois par jour
         val prefs = getSharedPreferences("rvtube", MODE_PRIVATE)
         if (System.currentTimeMillis() - prefs.getLong("lastCheck", 0) > 24 * 3600_000L) {
@@ -228,5 +230,15 @@ class MainActivity : AppCompatActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         Destination.onResult(this, requestCode, resultCode, data)
+    }
+
+    /** Bouclier orange quand le VPN est actif. */
+    private fun showVpnState() {
+        val b = findViewById<ImageButton>(R.id.vpn_button)
+        val attr = if (Vpn.active) androidx.appcompat.R.attr.colorPrimary else com.google.android.material.R.attr.colorOnSurface
+        val tv = android.util.TypedValue()
+        theme.resolveAttribute(attr, tv, true)
+        b.imageTintList = android.content.res.ColorStateList.valueOf(tv.data)
+        b.contentDescription = if (Vpn.active) "VPN activé" else "VPN désactivé"
     }
 }

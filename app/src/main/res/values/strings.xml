@@ -10,4 +10,6 @@
     <string name="fullscreen">Plein écran</string>
     <string name="up_next">À suivre</string>
     <string name="download_folder">Destination des téléchargements</string>
+    <string name="cast">Caster sur un Chromecast</string>
+    <string name="vpn">VPN</string>
 </resources>
